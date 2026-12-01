@@ -26,9 +26,12 @@ const items: MenuItem[] = [
     label: { en: 'About', th: 'เกี่ยวกับ' },
     children: [
       { label: { en: 'Conference', th: 'การประชุม' }, url: url('/about') },
-      { label: { en: 'Topics', th: 'หัวข้อ' }, url: url('/conference-topics') },
       {
-        label: { en: 'Important Dates', th: 'วันที่สำคัญ' },
+        label: { en: 'Conference Topics', th: 'หัวข้อการประชุม' },
+        url: url('/conference-topics'),
+      },
+      {
+        label: { en: 'Important Dates', th: 'กำหนดการสำคัญ' },
         url: url('/important-dates'),
       },
       { label: { en: 'Contact', th: 'ติดต่อ' }, url: url('/contact') },
@@ -37,8 +40,11 @@ const items: MenuItem[] = [
   {
     label: { en: 'Publication', th: 'การตีพิมพ์' },
     children: [
+      {
+        label: { en: 'Submission', th: 'การส่งผลงาน' },
+        url: url('/submission'),
+      },
       { label: { en: 'Journals', th: 'วารสาร' }, url: url('/publication') },
-      { label: { en: 'Submission', th: 'การส่งผลงาน' }, url: url('/submission') },
     ],
   },
   {
@@ -108,12 +114,8 @@ const account: AccountMenu = {
 <nav class="sticky top-0 z-50 bg-white shadow-md">
   <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
     <!-- Mobile: logo left, hamburger right. Desktop: 3 columns (logo | centered menu | language + user). -->
-    <div
-      class="flex justify-between items-center h-18 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-4"
-    >
-      <div
-        class="flex items-center justify-self-start rounded-lg px-2 py-1 bg-[#F3E5F5]"
-      >
+    <div class="flex justify-between items-center h-18 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
+      <div class="flex items-center justify-self-start rounded-lg px-2 py-1 bg-[#F3E5F5]">
         <!-- Logo / Site Title -->
         <img
           src="/eng_logo.png"
@@ -152,7 +154,9 @@ const account: AccountMenu = {
 <script>
   // Desktop dropdowns: only one open at a time; close on outside click / Escape.
   const openDropdowns = () =>
-    document.querySelectorAll<HTMLDetailsElement>('details[data-dropdown][open]')
+    document.querySelectorAll<HTMLDetailsElement>(
+      'details[data-dropdown][open]'
+    )
 
   document.addEventListener('click', (event) => {
     const target = event.target as Node
