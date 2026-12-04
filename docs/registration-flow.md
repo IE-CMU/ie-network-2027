@@ -44,5 +44,5 @@ Rates, the Early Bird cutoff, the registration and import-freeze dates, and the 
 
 ## Still Pending
 - **QR validity time:** to be decided by the committee.
-- **Payment system details:** We are waiting for answers from the payment-gateway admin.
+- **Payment system details:** The payment-gateway admin has answered most of our questions. We still need to confirm whether a test environment exists, and finance needs to confirm how the company branch should appear on the receipt.
 - **Certificate download:** planned for the future, not yet designed.

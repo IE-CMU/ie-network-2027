@@ -20,7 +20,7 @@
 | Import freeze date | **Decided, not built** (section 8.5) |
 | Paper receipt option | **Decided, not built** (section 8.6) |
 | Ticket locked once waiting for payment (cancel only) | **Decided, not built** (section 8.9) |
-| Payment through the Eng CMU payment system (QR code and status checks) | **Being designed; waiting for answers from the payment-gateway admin** (section 9) |
+| Payment through the Eng CMU payment system (QR code and status checks) | **Designed, not built.** A few details still need confirming (section 9.5). |
 | Receipt email from the payment system | **Not started** |
 | Participant-only registration | **Not started** |
 | Certificate download | **Future work** (section 10) |
@@ -242,12 +242,23 @@ These decisions were made by the project owner on 2026-12-03. Build to these rul
 - **Hosted payment page:** Instead of showing `qrImage` ourselves, we can link to `https://payapi.eng.cmu.ac.th/payment/qr?ref2=…`.
 - **No cancel endpoint**, so a QR code cannot be withdrawn.
 - **No callback is documented.** The payment system does not notify us when someone pays, so our system has to check the status itself.
-- **Only `PENDING` is documented** as a `payment_status` value.
+- **Status values** (confirmed by the admin): `PENDING`, `PAID` and `EXPIRED`. An unknown `ref2` returns `status: "not_found"`.
+- **Expired QR codes cannot be paid.** The bank rejects them. The payment system marks a QR code `EXPIRED` lazily, only when its status is checked or a new QR code is requested.
+- **Timezone:** `expiryDate` is read as Asia/Bangkok. `expire_at` in responses is Bangkok local time with no offset, so parse it as `+07:00`.
+- **Receipt name:** The receipt prints a single name. It is `cust_name2` if that is set, and `cust_name` otherwise. `cust_name` is required, and `cust_name2` is optional.
+- **Receipt email:** After the payment is processed, the payment system creates the receipt and emails it to `cust_email`.
+- **Reusing `ref2`:** Calling `payment/create` again with the same `ref2` returns the same QR code if it is still live, reports `paid` if it has been paid, or creates a new QR code and updates the record if it has expired.
+- **Rate limit:** 60 requests per minute.
 
 ### 9.2 Proposed Design (Not Decided)
 
-- **Status checks:** The worker checks every open `ref2` regularly, for example every minute. The app also checks right away when the user opens the ticket page.
-- **At most one live QR code per ticket.**
+- **Status checks:** The worker checks every open `ref2` regularly, and the app also checks when the user opens the ticket page.
+  - All calls to the payment system must stay under **60 requests per minute in total**, including creating customers and QR codes. The worker should use one shared limiter, for example about 40 status checks per minute, which leaves room for creates.
+  - With many open tickets, each ticket is checked less often (for example, 100 open tickets means each is checked about every 2–3 minutes). This is acceptable, because the ticket only needs to be confirmed eventually.
+  - User-triggered checks are throttled per ticket, for example once every 30 seconds.
+- **One `ref2` and one QR code per ticket.** Each new ticket calls `customer/create` to get a new `ref2`, then `payment/create` once. `ref2` is never reused across tickets, which matches the decision that an expired ticket is finished (section 9.3).
+  - Retrying `payment/create` with the same `ref2` is safe, because a live QR code is returned unchanged. Use this if our request fails before we save the response.
+  - Send the same value for `cost` (step 1) and `amount` (step 2).
 - **Papers are released only after the QR code has expired**, plus a short grace period, and a final status check shows it unpaid. This prevents the same paper from being paid for twice: author A cancels, author B registers the paper, and then A pays the old QR code anyway.
 - **Ticket states:**
 
@@ -258,7 +269,8 @@ These decisions were made by the project owner on 2026-12-03. Build to these rul
   | `paid` | A status check returned paid. | Yes |
   | `expired` / `cancelled` | The QR code expired unpaid (confirmed by a final check). | No. The papers are released. |
 
-- **Late payment:** If a payment ever arrives after the QR code expired, flag the ticket for an admin to handle manually.
+- **Expiry check:** After `expire_at` plus a short grace period, the worker makes a final status check. `EXPIRED` closes the ticket and releases its papers. `PAID` makes it `paid`. If the payment system still says `PENDING`, check again until it gives a final answer.
+- **Late payment:** The bank rejects expired QR codes, so this should not happen. As a safety net, if a closed ticket's `ref2` ever shows `PAID`, flag it for an admin to handle manually.
 - **QR lifetime:** A setting. The committee decides the value, which is expected to be a few hours at most. It decides how long papers stay locked after a cancellation.
 - **Billing address to API fields:**
 
@@ -270,8 +282,8 @@ These decisions were made by the project owner on 2026-12-03. Build to these rul
   | `address` | `cust_address` |
   | `phone` | `cust_phone` |
   | the account email | `cust_email` (the receipt is emailed here) |
-  | not mapped yet | `cust_name2` (name for a receipt in an organisation's name) |
-  | `branch` | no field in the API |
+  | not sent | `cust_name2`. It would replace `cust_name` on the receipt, and it is meant for projects where the contact person and the receipt name differ. Our billing `name` already is the receipt name. |
+  | `branch` | Appended to `cust_address`, because the API has no branch field. **Finance must confirm that this format is acceptable.** |
 
 ### 9.3 Questions for the Project Owner
 
@@ -281,20 +293,29 @@ These decisions were made by the project owner on 2026-12-03. Build to these rul
 3. ~~Early Bird across the cutoff~~ **Decided 2026-12-03:** A QR code issued before the cutoff keeps its Early Bird amount, even if it is paid after the cutoff. Because the QR lifetime is only a few hours, the overlap is small.
    - **Audit requirement:** Store the time each QR code was requested, together with its amount and `ref2`. This record shows that the rate was correct when the QR code was issued.
 
-### 9.4 Questions Sent to the Payment-Gateway Admin (Awaiting Reply)
+### 9.4 Questions to the Payment-Gateway Admin
 
-Sent on 2026-12-03. Record the answers here, then update section 9.2.
+Sent 2026-12-03, answered 2026-12-04. The answers are recorded in sections 9.1 and 9.2.
 
-1. Do `cust_name` and `cust_name2` both appear on the receipt, and what happens if either one is left empty?
-2. What `payment_status` values exist besides `PENDING`?
-3. Which timezone does `expiryDate` use? (Assumed to be Asia/Bangkok.)
-4. Can an existing `ref2` be used to create a new QR code, or does each new QR code need a new `ref2` (for example, after the user didn't pay in time)?
-5. Is there a sandbox or test environment?
-6. Can an expired QR code still be paid, or does the bank reject it? **This is critical: the design in section 9.2 assumes an expired QR code cannot be paid.**
-7. Is the receipt emailed to `cust_email` automatically, and when?
-8. If the payer is a company, can the receipt show its head office or branch number after the tax ID? The API has no branch field. Should the branch go in `cust_address`, or is it not needed?
-9. How often may the status endpoint be called (for example, every minute for each payment)? Is there a callback or webhook when a payment succeeds?
-10. Must `cost` in step 1 match `amount` in step 2? If a new QR code is created with a new amount for the same `ref2`, is that a problem, and is the old QR code cancelled automatically?
+| # | Question | Answer |
+|---|---|---|
+| 1 | Do `cust_name` and `cust_name2` both appear on the receipt? | No. Only one name is printed: `cust_name2` if set, otherwise `cust_name`. `cust_name` is required. |
+| 2 | What `payment_status` values exist? | `PENDING`, `PAID` and `EXPIRED`. An unknown `ref2` returns `status: "not_found"`. |
+| 3 | Which timezone does `expiryDate` use? | Asia/Bangkok. `expire_at` is returned in local time without an offset. |
+| 4 | Can an existing `ref2` be reused for a new QR code? | Yes. A live QR code is returned unchanged, a paid one reports `paid`, and an expired one is replaced with a new QR code. We still use a new `ref2` for each ticket. |
+| 5 | Is there a sandbox? | **Not answered.** |
+| 6 | Can an expired QR code be paid? | No. The bank rejects it, and the system marks it `EXPIRED` when it is checked. |
+| 7 | Is the receipt emailed automatically? | Yes, to `cust_email`, after the payment is processed. |
+| 8 | Where does the branch go? | There is no branch field. It can be appended to `cust_address`, but finance should confirm the format. |
+| 9 | Rate limit, and is there a webhook? | 60 requests per minute. **The webhook part was not answered.** Assume there is none. |
+| 10 | Must `cost` match `amount`, and what happens to an old QR code when a new amount is used? | **Not answered.** Avoided by design: one `ref2` per ticket, and the same value for both. |
+
+### 9.5 Still to Confirm
+
+1. **Sandbox:** Is there a test environment? If not, plan a small real payment (for example, 1.00 THB) on a test project.
+2. **Branch format:** Ask finance whether appending the branch to `cust_address` is acceptable on the receipt.
+3. **Rate-limit scope:** Is the 60-per-minute limit per project token, per IP address, or shared across both hosts (`payment.eng.cmu.ac.th` and `payapi.eng.cmu.ac.th`)? Until this is known, assume one shared limit.
+4. **`taxpayer`:** Is it required? Many payers will have no tax ID. Confirm whether it can be sent empty.
 
 ## 10. Future Work
 
